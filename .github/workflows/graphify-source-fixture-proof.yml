@@ -1,0 +1,117 @@
+name: ZEIBAEL fixture entry points
+
+on:
+  push:
+    branches: [test/explicit-smoke-entry-points]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Run the Linux smoke fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Execute PHP, Ruby, .NET, Swift, PowerShell, Perl, and Julia
+        shell: bash
+        run: |
+          php ci/fixtures/languages/hello.php | grep -Fx ZEIBAEL_PHP_OK
+          ruby ci/fixtures/languages/hello.rb | grep -Fx ZEIBAEL_RUBY_OK
+          dotnet run --project ci/fixtures/languages/dotnet/ZeibaelSmoke.csproj --configuration Release --no-launch-profile | grep -Fx ZEIBAEL_DOTNET_OK
+          swift ci/fixtures/languages/Hello.swift | grep -Fx ZEIBAEL_SWIFT_OK
+          pwsh -NoLogo -NoProfile -NonInteractive -File ci/fixtures/builtin/hello.ps1 | grep -Fx ZEIBAEL_POWERSHELL_OK
+          perl ci/fixtures/builtin/hello.pl | grep -Fx ZEIBAEL_PERL_OK
+          julia --startup-file=no ci/fixtures/builtin/hello.jl | grep -Fx ZEIBAEL_JULIA_OK
+
+  r:
+    name: Run R through the existing Windows launcher
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Execute R and check the smoke marker
+        shell: bash
+        run: python ci/fixtures/builtin/run_r.py | tr -d '\r' | grep -Fx ZEIBAEL_R_OK
+
+  chromium:
+    name: Verify the service worker in Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run the existing browser and PWA offline smoke test
+        shell: bash
+        run: |
+          npm --prefix ci/fixtures/web install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node ci/fixtures/web/node_modules/playwright/cli.js install chromium
+          node ci/fixtures/web/playwright_smoke.mjs | grep -Fx PLAYWRIGHT_BROWSER_AND_PWA_OFFLINE_OK
+
+  graph:
+    name: Verify the original file nodes attach to executable symbols
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GRAPHIFY_BACKEND: none
+      GRAPHIFY_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Check extracted containment edges
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check --no-input 'graphifyy[r] @ git+https://github.com/Graphify-Labs/graphify.git@5d962d2da8a9d8f50d632aaa8686d63dcf2450ff'
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          from graphify.detect import CODE_EXTENSIONS
+          from graphify.extract import extract
+
+          fixtures = [Path(path) for path in ["ci/fixtures/languages/dotnet/Program.cs","ci/fixtures/languages/Hello.swift","ci/fixtures/languages/hello.rb","ci/fixtures/languages/hello.php","ci/fixtures/builtin/hello.ps1","ci/fixtures/builtin/hello.pl","ci/fixtures/builtin/hello.jl","ci/fixtures/builtin/hello.R","ci/fixtures/web/service-worker.js"]]
+          supported = [path for path in fixtures if path.suffix.lower() in CODE_EXTENSIONS]
+          with TemporaryDirectory() as cache:
+              graph = extract(supported, cache_root=Path(cache), parallel=False)
+          nodes = {node["id"]: node for node in graph["nodes"]}
+          checked = []
+          for file in supported:
+              source = file.resolve()
+              roots = {
+                  node["id"] for node in nodes.values()
+                  if node.get("source_file")
+                  and Path(node["source_file"]).resolve() == source
+                  and node.get("label") == file.name
+              }
+              edges = []
+              for edge in graph["edges"]:
+                  if edge.get("source") not in roots:
+                      continue
+                  if edge.get("relation") not in {"contains", "defines", "method", "calls"}:
+                      continue
+                  child = nodes.get(edge["target"], {})
+                  if child.get("source_file") and Path(child["source_file"]).resolve() == source:
+                      edges.append((edge["relation"], child["label"]))
+              print(file.as_posix(), edges)
+              assert edges, file
+              checked.append(file)
+          assert len(checked) == 8, checked
+          for file in fixtures:
+              if file not in supported:
+                  print(f"{file.as_posix()} is outside this parser's supported formats")
+          PY
