@@ -1,0 +1,30 @@
+name: Acquisition specialist document fixtures
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acquisition_specialist_docs.py'
+      - 'ci/fixtures/acquisition_specialist_docs/**'
+      - '.github/workflows/acquisition-specialist-docs.yml'
+permissions:
+  contents: read
+jobs:
+  documents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --disable-pip-version-check --no-input 'docling-slim[convert-core,format-docx]==2.151.1' markitdown==0.1.9
+          python -m pip check
+          curl --fail --silent --show-error --max-time 120 --max-filesize 150000000 https://repo.maven.apache.org/maven2/org/apache/tika/tika-app/3.3.3/tika-app-3.3.3.jar -o "$RUNNER_TEMP/tika.jar"
+          echo "7a23f5b43f6cdf6ec1839b4cc282743e81747dfb  $RUNNER_TEMP/tika.jar" | sha1sum -c -
+          sha256sum "$RUNNER_TEMP/tika.jar"
+          java -version
+      - run: |
+          sudo unshare --net -- bash -eu -c 'ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups env -i HOME="$3" PATH="/usr/bin:/bin" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TIKA_JAR="$3/tika.jar" "$4" -m unittest discover -s ci/fixtures/acquisition_specialist_docs -v' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP" "$(command -v python)"
