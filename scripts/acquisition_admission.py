@@ -3,7 +3,7 @@
 No execution or dispatcher. Authorization and free entitlement must come
 from reviewed evidence supplied by GPT, not from arbitrary source content.
 """
-REVIEWED_JOBS=frozenset({"acquisition_owned_public","acquisition_archive_example"})
+REVIEWED_JOBS=frozenset({"acquisition_owned_public","acquisition_archive_example","acquisition_capture_owned"})
 FIELDS=frozenset({"purpose","sensitivity","source_access","free_entitlement","job_id","parameters"})
 
 def admit_compute(request):
