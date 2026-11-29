@@ -203,7 +203,7 @@ _Dokumentasi diverifikasi 25 Oktober 2026. Grace bertanggung jawab memilih jalur
 
 ### Optional real-browser PWA E2E
 
-`ci/jobs/playwright_browser_smoke.json` runs **opt-in** Chromium testing with a fixed Playwright 1.56.1 package version on a public standard runner. It checks click behavior and reload while browser networking is set offline after service-worker precaching. Browser installation occurs only during this explicitly dispatched job; it is not part of every CI run. The fixture is not a production app. No cloud secrets or private code are used. This job installs npm dependencies ephemerally without committing a lockfile; for an actual application, commit its package lock and replace this fixture with reproducible project tests.
+`ci/jobs/playwright_browser_smoke.json` runs **opt-in** Chromium testing with a fixed Playwright 1.56.1 package version on a public standard runner. It checks click behavior and reload while browser networking is set offline after [the fixture service worker](./ci/fixtures/web/service-worker.js) precaches the page in [the Chromium smoke test](./ci/fixtures/web/playwright_smoke.mjs). Browser installation occurs only during this explicitly dispatched job; it is not part of every CI run. The fixture is not a production app. No cloud secrets or private code are used. This job installs npm dependencies ephemerally without committing a lockfile; for an actual application, commit its package lock and replace this fixture with reproducible project tests.
 
 ### Profil kapasitas GitHub Free (20 slot)
 
