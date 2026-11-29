@@ -1,0 +1,4 @@
+dlt[duckdb]==1.15.0
+sqlalchemy==2.0.43
+fsspec==2025.9.0
+connectorx==0.4.4
