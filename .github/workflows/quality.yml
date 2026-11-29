@@ -47,6 +47,7 @@ jobs:
           node --check ci/fixtures/web/public_browser.mjs
           node --test tests/test_public_browser_guard.mjs
           node --test tests/test_ai_routing_contract.mjs
+          node ci/fixtures/web/pwa_smoke.mjs
 
   manifests:
     name: Compile and validate manifests
