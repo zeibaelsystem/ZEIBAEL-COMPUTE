@@ -3,9 +3,15 @@ import math, json, os, sys, subprocess, tempfile
 from pathlib import Path
 
 if __package__:
-    from .fixture_numeric import check, close
+    from .fixture_numeric import assert_fixture_condition, assert_fixture_close
 else:
-    from fixture_numeric import check, close
+    from fixture_numeric import assert_fixture_condition, assert_fixture_close
+
+def check(condition,message):
+    return assert_fixture_condition(condition,message)
+
+def close(value,target,tol=1e-6):
+    return assert_fixture_close(value,target,tol)
 
 def cmd(args,work):
     p=subprocess.run(args,cwd=work,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)

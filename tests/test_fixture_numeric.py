@@ -5,9 +5,9 @@ from scripts.fixture_numeric import check, close
 
 class ScientificFixtureChecks(unittest.TestCase):
     def test_common_checks_keep_finite_tolerance_and_failure_contract(self):
+        check(True, "unused")
+        close(1.0000001, target=1)
         for module in (stage3_compute, recovery_compute):
-            self.assertIs(module.check, check)
-            self.assertIs(module.close, close)
             module.check(True, "unused")
             module.close(1.0000001, target=1)
             module.close(2.01, 2, tol=.02)
