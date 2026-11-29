@@ -20,7 +20,7 @@ class MonteCarloContractTests(unittest.TestCase):
         self.assertEqual(sample(SEED, 0, 100), 0)
 
     def test_negative_total_and_invalid_chunk_rejected(self):
-        for total, chunk in [(-1, 100), (0, 0), (0, -1)]:
+        for total, chunk in [(-1, 100), (0, 0), (0, -1), (100, 0), (100, -1)]:
             with self.subTest(total=total, chunk=chunk):
                 with self.assertRaises(ValueError):
                     sample(SEED, total, chunk)

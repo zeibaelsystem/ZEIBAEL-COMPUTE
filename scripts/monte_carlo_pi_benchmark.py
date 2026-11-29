@@ -21,6 +21,8 @@ REPEATS = 3
 
 
 def sample(seed, total, chunk):
+    if total < 0 or chunk <= 0:
+        raise ValueError("total must be nonnegative and chunk must be positive")
     rng = np.random.default_rng(seed)
     inside = 0
     independent_geometry = 0
