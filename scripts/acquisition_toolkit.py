@@ -19,7 +19,7 @@ MAX_OUTPUT=8_000_000
 TEXT_FORMATS={"html":"text/html","json":"application/json","csv":"text/csv",
               "xml":"application/xml","text":"text/plain"}
 OFFICE={"pdf","docx","pptx","xlsx"}
-FORMATS=tuple(sorted(set(TEXT_FORMATS)|OFFICE|{"png-ocr","pdf-ocr","warc","feed","parquet","geojson","netcdf","zip"}))
+FORMATS=tuple(sorted(set(TEXT_FORMATS)|OFFICE|{"png-ocr","pdf-ocr","warc","feed","parquet","geojson","netcdf","zip","zip-content","tar","tar.gz","pdf-layout"}))
 
 def _zip_inventory(raw):
     entries=[]
@@ -74,6 +74,10 @@ def extract_file(path,kind):
         from scripts.acquisition_ocr import extract_ocr
         data=extract_ocr(raw,kind.split("-")[0])
         adapter="acquisition_ocr"
+    elif kind in {"zip-content","tar","tar.gz","pdf-layout"}:
+        from scripts import acquisition_extended as extended
+        data=extended.pdf_layout(raw) if kind=="pdf-layout" else extended.archive_contents(raw,"zip" if kind=="zip-content" else kind)
+        adapter="acquisition_extended"
     elif kind=="zip":
         data=_zip_inventory(raw)
         adapter="zipfile_inventory"
