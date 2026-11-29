@@ -89,15 +89,15 @@ Contoh manifest pada [`ci/jobs/zeibael_selfcheck.json`](ci/jobs/zeibael_selfchec
 
 Bahasa berikut dijalankan pada **standard GitHub-hosted runner yang sama**, bukan layanan berbayar atau mesin terpisah. Alat CLI memakai toolchain yang sudah tersedia dalam image runner. Untuk mengurangi kegagalan tak terduga, ZEIBAEL membatasi kombinasi baru sampai diverifikasi:
 
-| Runtime manifest | CLI | Runner yang disetujui ZEIBAEL |
-|---|---|---|
-| `php` | `php` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel` |
-| `ruby` | `ruby` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` |
-| `dotnet` | `dotnet` (C#/.NET) | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` |
-| `kotlin` | `kotlinc`, `java` (JVM) | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` |
-| `swift` | `swift` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15` |
+| Runtime manifest | CLI | Runner yang disetujui ZEIBAEL | Fixture smoke test |
+|---|---|---|---|
+| `php` | `php` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel` | [hello.php](./ci/fixtures/languages/hello.php) |
+| `ruby` | `ruby` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` | [hello.rb](./ci/fixtures/languages/hello.rb) |
+| `dotnet` | `dotnet` (C#/.NET) | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` | [Program.cs](./ci/fixtures/languages/dotnet/Program.cs) via [ZeibaelSmoke.csproj](./ci/fixtures/languages/dotnet/ZeibaelSmoke.csproj) |
+| `kotlin` | `kotlinc`, `java` (JVM) | `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm`, `macos-15-intel`, `macos-15` | [Hello.kt](./ci/fixtures/languages/Hello.kt) |
+| `swift` | `swift` | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15` | [Hello.swift](./ci/fixtures/languages/Hello.swift) |
 
-`ci/jobs/additional_languages_smoke.json` membuktikan enam kombinasi awal. `ci/jobs/languages_platform_a.json` dan `ci/jobs/languages_platform_b.json` menguji 21 kombinasi tambahan dengan program nyata di GitHub-hosted standard runner; hasil terbaru harus dikonfirmasi dari GitHub Actions run yang tepat. PHP pada macOS Apple Silicon, Swift pada Windows, dan seluruh lima bahasa pada Ubuntu Slim masih **dibatasi internal ZEIBAEL** karena belum didukung/dibuktikan untuk konfigurasi ini. Manifest memakai batas timeout yang sama; `output_files` tetap tidak aktif secara default. Toolchain bawaan image dapat berubah ketika provider memperbarui image; periksa log untuk membedakan kegagalan lingkungan/provider dari allowlist internal ZEIBAEL.
+[Manifest `additional_languages_smoke`](./ci/jobs/additional_languages_smoke.json) menjalankan enam kombinasi awal. `ci/jobs/languages_platform_a.json` dan `ci/jobs/languages_platform_b.json` menguji 21 kombinasi tambahan dengan program nyata di GitHub-hosted standard runner; hasil terbaru harus dikonfirmasi dari GitHub Actions run yang tepat. PHP pada macOS Apple Silicon, Swift pada Windows, dan seluruh lima bahasa pada Ubuntu Slim masih **dibatasi internal ZEIBAEL** karena belum didukung/dibuktikan untuk konfigurasi ini. Manifest memakai batas timeout yang sama; `output_files` tetap tidak aktif secara default. Toolchain bawaan image dapat berubah ketika provider memperbarui image; periksa log untuk membedakan kegagalan lingkungan/provider dari allowlist internal ZEIBAEL.
 
 **Hasil verifikasi lintas platform (25 Oktober 2026):** seluruh **21 dari 21 kombinasi tambahan berhasil diuji** di GitHub Actions. Totalnya **27 kombinasi runtime/runner teruji** untuk lima bahasa tambahan, termasuk enam kombinasi awal. Rinciannya: PHP (5), Ruby (6), .NET/C# (6), Kotlin JVM (6), dan Swift (4).
 
@@ -113,19 +113,19 @@ Bahasa berikut dijalankan pada **standard GitHub-hosted runner yang sama**, buka
 
 Tambahan bahasa yang bisa digunakan pada standard GitHub-hosted runners: **PowerShell, Perl, Julia, Haskell, Fortran, R, Scala**. Daftar awal bersifat terbatas dan harus dibuktikan dengan uji nyata, bukan dianggap tersedia pada semua OS.
 
-| Bahasa | Kompiler/interpreter | Runner pilihan ZEIBAEL |
-|---|---|---|
-| PowerShell | `pwsh` | `ubuntu-24.04` |
-| Perl | `perl` | `ubuntu-24.04` |
-| Julia | `julia` | `ubuntu-24.04` |
-| Haskell | `runghc` (GHC) | `ubuntu-24.04` |
-| Fortran | `gfortran` | `ubuntu-24.04` |
-| R | Rscript (dari instalasi image) | `windows-2022` |
-| Scala | sbt + Java 21 (compiler Scala dapat diunduh sbt via repositori publik) | `windows-2022` |
+| Bahasa | Kompiler/interpreter | Runner pilihan ZEIBAEL | Fixture smoke test |
+|---|---|---|---|
+| PowerShell | `pwsh` | `ubuntu-24.04` | [hello.ps1](./ci/fixtures/builtin/hello.ps1) |
+| Perl | `perl` | `ubuntu-24.04` | [hello.pl](./ci/fixtures/builtin/hello.pl) |
+| Julia | `julia` | `ubuntu-24.04` | [hello.jl](./ci/fixtures/builtin/hello.jl) |
+| Haskell | `runghc` (GHC) | `ubuntu-24.04` | [Hello.hs](./ci/fixtures/builtin/Hello.hs) |
+| Fortran | `gfortran` | `ubuntu-24.04` | [Hello.f90](./ci/fixtures/builtin/Hello.f90) |
+| R | Rscript (dari instalasi image) | `windows-2022` | [hello.R](./ci/fixtures/builtin/hello.R) via [run_r.py](./ci/fixtures/builtin/run_r.py) |
+| Scala | sbt + Java 21 (compiler Scala dapat diunduh sbt via repositori publik) | `windows-2022` | [ZeibaelSmoke.scala](./ci/fixtures/builtin/scala/src/main/scala/ZeibaelSmoke.scala) via [run_scala.py](./ci/fixtures/builtin/run_scala.py) |
 
 **Verifikasi end-to-end (25 Oktober 2026): [Run #40188271356 — SUCCESS](https://github.com/zeibaelsystem/ZEIBAEL-COMPUTE/actions/runs/40188271356).** Ketujuh job menjalankan program asli dan menghasilkan penanda `ZEIBAEL_POWERSHELL_OK`, `ZEIBAEL_PERL_OK`, `ZEIBAEL_JULIA_OK`, `ZEIBAEL_HASKELL_OK`, `ZEIBAEL_FORTRAN_OK`, `ZEIBAEL_R_OK`, dan `ZEIBAEL_SCALA_OK` dengan exit code 0; plan dan agregasi JSON juga sukses. [Quality & Security pada commit pengembangan](https://github.com/zeibaelsystem/ZEIBAEL-COMPUTE/actions/runs/40188225330) sukses, 64/64 tes regresi. Scala diuji menggunakan sbt di Windows dengan Java 21; dependensi Scala diunduh secara sementara dari repositori publik dan tidak membutuhkan account berbayar. Rscript menggunakan lokasi instalasi R yang disediakan Windows runner; tidak memerlukan instalasi tambahan.
 
-**Pemilihan otomatis tanpa server baru:** manifest publik yang ditinjau boleh menggunakan `"language": "Julia"`, `"runtime": "auto"` dan `"runner": "auto"` (atau menghilangkan kedua field yang `auto`). `scripts/runtime_router.py` menormalkan alias bahasa menjadi runtime dan memilih runner yang memang masuk allowlist lokal ZEIBAEL. Pemilihan ini deterministik, dilakukan pada tahap `plan`, dan tidak menerima perintah tak tepercaya dari dispatcher. Jika bahasa tidak tersedia, planner **gagal jelas**; tidak memasang paket sendiri, tidak mengalihkan ke provider berbayar, dan tidak menjalankan shell command bebas. `ci/jobs/builtin_languages_smoke.json` adalah manifest uji 7 bahasa.
+**Pemilihan otomatis tanpa server baru:** manifest publik yang ditinjau boleh menggunakan `"language": "Julia"`, `"runtime": "auto"` dan `"runner": "auto"` (atau menghilangkan kedua field yang `auto`). `scripts/runtime_router.py` menormalkan alias bahasa menjadi runtime dan memilih runner yang memang masuk allowlist lokal ZEIBAEL. Pemilihan ini deterministik, dilakukan pada tahap `plan`, dan tidak menerima perintah tak tepercaya dari dispatcher. Jika bahasa tidak tersedia, planner **gagal jelas**; tidak memasang paket sendiri, tidak mengalihkan ke provider berbayar, dan tidak menjalankan shell command bebas. [Manifest `builtin_languages_smoke`](./ci/jobs/builtin_languages_smoke.json) menjalankan ketujuh fixture pada tabel.
 
 Grace tetap menentukan kebutuhan bahasa dari permintaan Bos dan menyiapkan manifest yang direview di repo publik. Router hanya memilih runtime+runner untuk bahasa yang sudah didukung; **ini bukan sistem yang membaca prompt alami langsung dari GitHub**. Untuk kombinasi OS lain gunakan runner eksplisit yang telah lolos pemeriksaan, bukan menebak. Batasan pemilihan merupakan **aturan ZEIBAEL**, bukan kuota GitHub.
 
@@ -203,7 +203,7 @@ _Dokumentasi diverifikasi 25 Oktober 2026. Grace bertanggung jawab memilih jalur
 
 ### Optional real-browser PWA E2E
 
-`ci/jobs/playwright_browser_smoke.json` runs **opt-in** Chromium testing with a fixed Playwright 1.56.1 package version on a public standard runner. It checks click behavior and reload while browser networking is set offline after service-worker precaching. Browser installation occurs only during this explicitly dispatched job; it is not part of every CI run. The fixture is not a production app. No cloud secrets or private code are used. This job installs npm dependencies ephemerally without committing a lockfile; for an actual application, commit its package lock and replace this fixture with reproducible project tests.
+`ci/jobs/playwright_browser_smoke.json` runs **opt-in** Chromium testing with a fixed Playwright 1.56.1 package version on a public standard runner. It checks click behavior and reload while browser networking is set offline after [the fixture service worker](./ci/fixtures/web/service-worker.js) precaches the page in [the Chromium smoke test](./ci/fixtures/web/playwright_smoke.mjs). Browser installation occurs only during this explicitly dispatched job; it is not part of every CI run. The fixture is not a production app. No cloud secrets or private code are used. This job installs npm dependencies ephemerally without committing a lockfile; for an actual application, commit its package lock and replace this fixture with reproducible project tests.
 
 ### Profil kapasitas GitHub Free (20 slot)
 
