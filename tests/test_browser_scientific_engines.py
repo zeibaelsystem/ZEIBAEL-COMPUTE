@@ -34,7 +34,12 @@ class BrowserScientificContractTests(unittest.TestCase):
 
     def test_browser_fixture_has_real_local_ui_interaction_and_screenshot(self):
         content = (ROOT / "ci/fixtures/web/browser_matrix.mjs").read_text()
-        self.assertIn("127.0.0.1", content)
+        helper = (ROOT / "ci/fixtures/web/fixture_http.mjs").read_text()
+        self.assertIn('from "./fixture_http.mjs"', content)
+        self.assertIn("await listenLoopback(server)", content)
+        self.assertIn("await closeLoopback(server)", content)
+        self.assertIn('server.listen(0, "127.0.0.1"', helper)
+        self.assertNotIn("process.env.GITHUB_TOKEN", helper)
         self.assertIn(".screenshot(", content)
         self.assertIn(".click(", content)
         self.assertIn("BROWSER_MATRIX_", content)
