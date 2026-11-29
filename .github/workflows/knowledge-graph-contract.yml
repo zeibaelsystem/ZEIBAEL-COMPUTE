@@ -16,3 +16,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -p 'test_knowledge_graph*.py' -v
+      - run: python -m scripts.knowledge_graph_benchmark
