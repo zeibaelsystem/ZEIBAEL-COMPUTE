@@ -140,7 +140,7 @@ def project_python_imports(text,source_path,files):
             for a in n.names:
                 if a.name!="*":
                     add(".".join(filter(None,(base,a.name))),n.lineno)
-            if base:
+            if base and n.module:
                 add(base,n.lineno)
     return sorted({(x["line"],x["target"]):x for x in out}.values(),key=lambda x:(x["line"],x["target"]))
 
