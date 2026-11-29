@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
 import { chromium } from "playwright";
+import workerContract from "./service-worker.js";
 
 const worker = fs.readFileSync(new URL("./service-worker.js", import.meta.url), "utf8");
 const html = `<!doctype html><html><head><title>ZEIBAEL Browser Fixture</title></head>
@@ -44,10 +45,17 @@ try {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const cachedPaths = await page.evaluate(async (name) => {
+    if (!(await caches.keys()).includes(name)) return [];
+    return (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname).sort();
+  }, workerContract.CACHE_NAME);
+  assert.deepEqual(cachedPaths, ["/", "/offline.html"]);
   await context.setOffline(true);
   await page.reload({waitUntil:"domcontentloaded"});
   assert.equal(await page.title(), "ZEIBAEL Browser Fixture");
   assert.equal(await page.locator("#counter").textContent(), "0");
+  await page.goto(base + "/offline.html", {waitUntil: "domcontentloaded"});
+  assert.equal(await page.locator("h1").textContent(), "Offline");
   console.log("PLAYWRIGHT_BROWSER_AND_PWA_OFFLINE_OK");
 } finally {
   if (browser) await browser.close();
