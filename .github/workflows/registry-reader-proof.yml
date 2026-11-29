@@ -1,0 +1,59 @@
+name: Registry reader synthetic contract proof
+on:
+  push:
+    branches: [test/registry-source-reader-proof]
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Red and green on synthetic source, no private files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv ci/fixtures/registry-reader/registry-source.mjs "$RUNNER_TEMP/registry-source.mjs"
+          if node --test ci/fixtures/registry-reader/registry-source.test.mjs > "$RUNNER_TEMP/red.log" 2>&1; then
+            exit 1
+          fi
+          grep -F ERR_MODULE_NOT_FOUND "$RUNNER_TEMP/red.log"
+          mv "$RUNNER_TEMP/registry-source.mjs" ci/fixtures/registry-reader/registry-source.mjs
+          node --test ci/fixtures/registry-reader/registry-source.test.mjs
+  graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GRAPHIFY_BACKEND: none
+      GRAPHIFY_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check --no-input 'graphifyy @ git+https://github.com/Graphify-Labs/graphify.git@5d962d2da8a9d8f50d632aaa8686d63dcf2450ff'
+          python - <<'PY'
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import json
+          from graphify.extract import extract
+          paths=list(Path('ci/fixtures/registry-reader').glob('*.mjs'))
+          with TemporaryDirectory() as cache:
+              g=extract(paths,cache_root=Path(cache),parallel=False)
+          nodes={n['id']:n for n in g['nodes']}
+          links=set()
+          for e in g['edges']:
+              a,b=(nodes.get(e.get(k),{}) for k in ('source','target'))
+              x,y=(Path(n.get('source_file') or '').name for n in (a,b))
+              if x!=y and x and y: links.add((x,y,e.get('relation')))
+          print('REGISTRY_READER_GRAPH_LINKS',json.dumps(sorted(links)))
+          for name in ('registry-source.test.mjs','consumer-a.mjs','consumer-b.mjs'):
+              assert any({a,b}=={name,'registry-source.mjs'} for a,b,_ in links),name
+          PY
