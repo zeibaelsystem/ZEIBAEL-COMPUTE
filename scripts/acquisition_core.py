@@ -230,6 +230,8 @@ def parse_document(body, content_type, url):
 
 def _validate_simple_robots(lines):
     """Reject policies outside a conservative stdlib-supported subset."""
+    if len(lines)>4096:
+        raise ValueError("Robots policy line limit")
     agents=set()
     rules=[]
     active=False
@@ -253,6 +255,8 @@ def _validate_simple_robots(lines):
             if val:
                 if not val.isascii() or not val.startswith("/") or any(c in val for c in "*$%?\\") or any(ord(c)<=32 or ord(c)==127 for c in val):
                     raise ValueError("Unsupported robots rule")
+                if len(rules)>=1024:
+                    raise ValueError("Robots rule limit")
                 rules.append((key,val))
         elif key=="crawl-delay":
             if not active or not re.fullmatch(r"[0-9]{1,3}",val):
