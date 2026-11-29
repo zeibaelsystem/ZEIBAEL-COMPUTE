@@ -27,7 +27,7 @@ def _integer(value, low, high):
 
 class Frontier:
     def __init__(self, path, allowed_hosts, seeds=(), *, max_depth=2,
-                 max_urls=20000, allowed_query_keys=()):
+                 max_urls=20000, allowed_query_keys=(), max_storage_bytes=128_000_000):
         self.hosts = frozenset(h.lower() for h in allowed_hosts)
         if not 1 <= len(self.hosts) <= 20:
             raise ValueError("Approve one to twenty exact hosts")
@@ -36,6 +36,7 @@ class Frontier:
         self.keys = frozenset(allowed_query_keys)
         self.max_depth = _integer(max_depth, 0, 20)
         self.max_urls = _integer(max_urls, 1, 100000)
+        self.max_storage_bytes = _integer(max_storage_bytes, 1024, 512_000_000)
         self.config = json.dumps({"version": 1, "hosts": sorted(self.hosts),
                                   "keys": sorted(self.keys), "depth": self.max_depth,
                                   "urls": self.max_urls}, sort_keys=True)
@@ -58,6 +59,18 @@ class Frontier:
                 raise ValueError("Frontier scope or limits differ from checkpoint")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES('capacity','0')")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES('count','0')")
+            prior_limit = self.db.execute("SELECT value FROM meta WHERE key='storage_limit'").fetchone()
+            if prior_limit is not None and int(prior_limit[0]) != self.max_storage_bytes:
+                raise ValueError("Frontier storage limit differs from checkpoint")
+            existing = self.db.execute("SELECT COALESCE(SUM(length(CAST(record AS BLOB))),0) FROM queue").fetchone()[0]
+            if existing > self.max_storage_bytes:
+                raise ValueError("Existing checkpoint exceeds record storage limit")
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES('storage_limit',?)", (str(self.max_storage_bytes),))
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES('record_bytes',?)", (str(existing),))
+            stored_bytes = int(self.db.execute("SELECT value FROM meta WHERE key='record_bytes'").fetchone()[0])
+            if stored_bytes != existing:
+                raise ValueError("Checkpoint record byte accounting mismatch")
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES('storage_stop','0')")
             for seed in seeds:
                 self._enqueue(seed, 0, strict=True)
             self.db.commit()
@@ -106,14 +119,21 @@ class Frontier:
 
     def _save(self, row, record):
         identifier, _, host, depth = row
-        self.db.execute("UPDATE queue SET record=? WHERE id=?",
-                        (json.dumps(record, ensure_ascii=True, allow_nan=False), identifier))
         if record["status"] in STOP:
             self.db.execute("INSERT OR IGNORE INTO stopped VALUES(?,?)",
                             (host, record["status"]))
+        encoded = json.dumps(record, ensure_ascii=True, allow_nan=False)
+        size = len(encoded.encode("utf-8"))
+        used = int(self.db.execute("SELECT value FROM meta WHERE key='record_bytes'").fetchone()[0])
+        if used + size > self.max_storage_bytes:
+            self.db.execute("UPDATE meta SET value='1' WHERE key='storage_stop'")
+            return False
+        self.db.execute("UPDATE queue SET record=? WHERE id=?", (encoded, identifier))
+        self.db.execute("UPDATE meta SET value=? WHERE key='record_bytes'", (str(used + size),))
         if depth < self.max_depth and record["status"] == "ok":
             for link in record["extraction"]["links"]:
                 self._enqueue(link, depth + 1)
+        return True
 
     def run_batch(self, fetch, *, batch_size=100, workers=4, sleep=time.sleep):
         """Process up to batch_size pending rows, with one in-flight URL per host.
@@ -133,6 +153,9 @@ class Frontier:
                 failure = None
                 self.db.execute("BEGIN IMMEDIATE")
                 try:
+                    if self.db.execute("SELECT value FROM meta WHERE key='storage_stop'").fetchone()[0] == '1':
+                        self.db.commit()
+                        break
                     # Process only the shallowest pending depth at a time.
                     rows = self.db.execute("""
                         SELECT id,url,host,depth FROM queue
@@ -155,9 +178,9 @@ class Frontier:
                     futures = []
                     for row in wave:
                         if row[2] in stopped:
-                            self._save(row, {"url": row[1], "depth": row[3],
-                                             "status": "origin_stopped"})
-                            processed += 1
+                            if self._save(row, {"url": row[1], "depth": row[3],
+                                                "status": "origin_stopped"}):
+                                processed += 1
                         else:
                             futures.append((row, executor.submit(self._extract, row, fetch, sleep)))
                     for row, future in futures:
@@ -167,8 +190,8 @@ class Frontier:
                             if failure is None:
                                 failure = exc
                             continue
-                        self._save(row, record)
-                        processed += 1
+                        if self._save(row, record):
+                            processed += 1
                     self.db.commit()
                 except BaseException:
                     self.db.rollback()
@@ -200,5 +223,7 @@ class Frontier:
         counts["stopped_hosts"] = self.db.execute("SELECT COUNT(*) FROM stopped").fetchone()[0]
         counts["capacity_reached"] = self.db.execute(
             "SELECT value FROM meta WHERE key='capacity'").fetchone()[0] == "1"
-        counts["complete"] = counts["pending"] == 0 and not counts["capacity_reached"]
+        counts["record_bytes"] = int(self.db.execute("SELECT value FROM meta WHERE key='record_bytes'").fetchone()[0])
+        counts["storage_limit_reached"] = self.db.execute("SELECT value FROM meta WHERE key='storage_stop'").fetchone()[0] == "1"
+        counts["complete"] = counts["pending"] == 0 and not counts["capacity_reached"] and not counts["storage_limit_reached"]
         return counts
