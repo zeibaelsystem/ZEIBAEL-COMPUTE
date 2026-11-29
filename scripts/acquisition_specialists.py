@@ -86,7 +86,7 @@ def _http(root):
 def _html(root):
     import lxml.html
     from parsel import Selector
-    from selectolax.parser import HTMLParser
+    from selectolax.lexbor import LexborHTMLParser as HTMLParser
     import trafilatura,extruct
     assert lxml.html.fromstring(HTML).xpath("//h1/text()")==["ZEIBAEL ARTICLE"]
     assert Selector(text=HTML.decode()).css("h1::text").get()=="ZEIBAEL ARTICLE"
