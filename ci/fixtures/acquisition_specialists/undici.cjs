@@ -1,0 +1,2 @@
+const {request}=require("undici");
+(async()=>{const u=new URL(process.argv[2]);if(u.protocol!=="http:"||u.hostname!=="127.0.0.1"||u.pathname!=="/data")throw Error("fixture only");const r=await request(u,{maxRedirections:0,headersTimeout:5000,bodyTimeout:5000});if(r.statusCode!==200||await r.body.text()!=='{"value":42}')throw Error("unexpected body");console.log(JSON.stringify({version:require("undici/package.json").version}));})().catch(e=>{console.error(e);process.exitCode=1;});
