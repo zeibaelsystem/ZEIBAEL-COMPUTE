@@ -1,0 +1,233 @@
+name: Audit Graphify components
+
+on:
+  push:
+    branches: [test/numeric-full-graph-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    name: Measure degree-zero nodes and connected components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GRAPHIFY_BACKEND: none
+      GRAPHIFY_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned public parser
+        run: python -m pip install --disable-pip-version-check --no-input 'graphifyy[r,sql] @ git+https://github.com/Graphify-Labs/graphify.git@5d962d2da8a9d8f50d632aaa8686d63dcf2450ff'
+      - name: Analyze every parsed node using the exact main snapshot
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/graphify-audit" 6351395052df8746b7b6c21982b189088e62b0eb
+          cd "$RUNNER_TEMP/graphify-audit"
+          python -m unittest discover -s tests -p test_fixture_numeric.py -v
+          python - <<'PY'
+          from collections import Counter
+          import json
+          from pathlib import Path
+          import subprocess
+          from tempfile import TemporaryDirectory
+
+          import networkx as nx
+          from graphify.detect import CODE_EXTENSIONS
+          from graphify.extract import extract
+
+          root = Path.cwd()
+          paths = [Path(p) for p in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0") if p]
+          supported = [p for p in paths if p.name == "README.md" or p.suffix.lower() in CODE_EXTENSIONS]
+          with TemporaryDirectory() as cache:
+              data = extract(supported, cache_root=Path(cache), parallel=False)
+          nodes = {n["id"]: n for n in data["nodes"]}
+          relation_counts = Counter()
+          missing = 0
+          graph = nx.Graph()
+          graph.add_nodes_from(nodes)
+          for edge in data["edges"]:
+              source, target = edge["source"], edge["target"]
+              if source not in nodes or target not in nodes:
+                  missing += 1
+                  continue
+              if source != target:
+                  graph.add_edge(source, target)
+                  relation_counts.update([edge.get("relation", "unknown")])
+
+          def repo_file(node):
+              path = node.get("source_file")
+              if not path:
+                  return None
+              try:
+                  return Path(path).resolve().relative_to(root).as_posix()
+              except ValueError:
+                  return None
+
+          def node_info(node_id):
+              n = nodes[node_id]
+              return {"id": node_id, "label": n.get("label"), "path": repo_file(n), "kind": n.get("node_kind", n.get("file_type")), "loc": n.get("source_location")}
+
+          components = sorted(nx.connected_components(graph), key=lambda g: (-len(g), min(str(n) for n in g)))
+          isolates = list(nx.isolates(graph))
+          file_roots = {
+              node_id for node_id, node in nodes.items()
+              if repo_file(node) and node.get("label") == Path(node["source_file"]).name
+          }
+          print("GRAPH_AUDIT_SUMMARY", json.dumps({
+              "sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "tracked": len(paths),
+              "eligible": len(supported),
+              "represented_files": len({repo_file(n) for n in nodes.values()} - {None}),
+              "nodes": len(nodes),
+              "edges_original": len(data["edges"]),
+              "weak_edges": graph.number_of_edges(),
+              "bad_endpoints": missing,
+              "components": len(components),
+              "component_sizes": dict(sorted(Counter(map(len, components)).items(), reverse=True)),
+              "isolates": len(isolates),
+              "file_root_isolates": sum(x in file_roots for x in isolates),
+              "relations": dict(relation_counts),
+              "format_exclusions": dict(Counter(p.suffix.lower() or "(extensionless)" for p in set(paths) - set(supported))),
+          }, ensure_ascii=False, sort_keys=True))
+          for node_id in sorted(isolates, key=str):
+              print("GRAPH_AUDIT_ISOLATE", json.dumps(node_info(node_id), ensure_ascii=False))
+          for i, component in enumerate(components):
+              if len(component) == 1:
+                  continue
+              supplied = [node_info(x) for x in component if repo_file(nodes[x])]
+              files = sorted({n["path"] for n in supplied})
+              representative = sorted(supplied, key=lambda x: (x["path"], x["label"]))[:3]
+              print("GRAPH_AUDIT_COMPONENT", json.dumps({
+                  "rank": i + 1, "nodes": len(component), "files": len(files),
+                  "paths": files, "examples": representative,
+              }, ensure_ascii=False))
+
+          # Full-corpus gate: real shared dependency edges, not a four-file subset.
+          expected = {"scripts/stage3_compute.py", "scripts/recovery_compute.py"}
+          helper="scripts/fixture_numeric.py"
+          found=set()
+          for edge in data["edges"]:
+              a,b=(nodes.get(edge.get(k),{}) for k in ("source","target"))
+              x,y=repo_file(a),repo_file(b)
+              if x in expected and y==helper and edge.get("relation")=="calls":
+                  found.add(x)
+          print("GRAPHIFY_FULL_NUMERIC_CALLERS",json.dumps(sorted(found)))
+          assert found==expected,found
+          print("GRAPHIFY_FULL_COMPONENT_COUNT",len(components))
+          assert len(components)<=71,len(components)
+          # Literal source references, NOT hosted Graphify edges or execution receipts.
+          import re, posixpath
+          import yaml
+          from urllib.parse import unquote
+          targets={p.as_posix() for p in paths}
+          refs=set()
+          def add(src, target, kind):
+              target=posixpath.normpath(target)
+              if src!=target and target in targets:
+                  refs.add((src,target,kind))
+          def match_text(src, body, cwd=".", kind="command_literal"):
+              body=body.replace("$GITHUB_WORKSPACE/","").replace("$"+"{GITHUB_WORKSPACE}/","")
+              for target in targets:
+                  names={target}
+                  if cwd!="." and target.startswith(cwd.rstrip("/")+"/"):
+                      names.add(target[len(cwd.rstrip("/"))+1:])
+                  for name in names:
+                      if re.search(r"(?<![A-Za-z0-9_./-])(?:\./)?"+re.escape(name)+r"(?![A-Za-z0-9_./-])",body):
+                          add(src,target,kind)
+                          break
+          def cargo(src, manifest):
+              parent=posixpath.dirname(manifest)
+              for suffix in ("src/main.rs","src/lib.rs"):
+                  add(src,posixpath.join(parent,suffix),"cargo_default_target_candidate")
+          def directory_test(src, directory):
+              for target in targets:
+                  if posixpath.dirname(target)==directory and Path(target).name.startswith("test_") and target.endswith(".py"):
+                      add(src,target,"unittest_discovery_candidate")
+          for path in paths:
+              src=path.as_posix()
+              if src.startswith("ci/jobs/") and path.suffix==".json":
+                  try: doc=json.loads(path.read_text())
+                  except (ValueError,OSError): continue
+                  for job in doc.get("jobs",[]) if isinstance(doc,dict) else []:
+                      if not isinstance(job,dict): continue
+                      for argv in job.get("commands",[]):
+                          if not isinstance(argv,list) or not all(isinstance(a,str) for a in argv): continue
+                          for a in argv:
+                              add(src,a,"manifest_argv")
+                          if "cargo" in argv and "--manifest-path" in argv:
+                              i=argv.index("--manifest-path")
+                              if i+1<len(argv): cargo(src,argv[i+1])
+                          if "npm" in argv and "--prefix" in argv:
+                              i=argv.index("--prefix")
+                              if i+1<len(argv): add(src,argv[i+1]+"/package.json","npm_package_candidate")
+                          if "unittest" in argv and "discover" in argv and "-s" in argv:
+                              i=argv.index("-s")
+                              if i+1<len(argv): directory_test(src,argv[i+1])
+              elif src.startswith(".github/workflows/") and path.suffix in (".yml",".yaml"):
+                  try: doc=yaml.safe_load(path.read_text())
+                  except (ValueError,OSError,yaml.YAMLError): continue
+                  if not isinstance(doc,dict): continue
+                  for job in doc.get("jobs",{}).values():
+                      if not isinstance(job,dict): continue
+                      default=job.get("defaults",{}).get("run",{}).get("working-directory",".")
+                      for step in job.get("steps",[]):
+                          if not isinstance(step,dict): continue
+                          body=step.get("run","")
+                          if not isinstance(body,str): continue
+                          cwd=step.get("working-directory",default)
+                          if not isinstance(cwd,str) or "$" in cwd: cwd="."
+                          cwd=posixpath.normpath(cwd)
+                          match_text(src,body,cwd,"workflow_run_literal")
+                          for m in re.finditer(r"--manifest-path\s+([A-Za-z0-9_./-]+Cargo\.toml)",body):
+                              name=posixpath.normpath(posixpath.join(cwd,m.group(1)))
+                              if name in targets: cargo(src,name)
+                          for m in re.finditer(r"unittest\s+discover\s+-s\s+([A-Za-z0-9_./-]+)",body):
+                              directory_test(src,posixpath.normpath(posixpath.join(cwd,m.group(1))))
+              elif path.name=="package.json":
+                  try: doc=json.loads(path.read_text())
+                  except (ValueError,OSError): continue
+                  for command in doc.get("scripts",{}).values():
+                      if isinstance(command,str): match_text(src,command,path.parent.as_posix(),"npm_script_literal")
+              elif path.name=="README.md":
+                  for m in re.finditer(r"\]\(([^)\s]+)\)",path.read_text()):
+                      target=unquote(m.group(1)).split("#",1)[0]
+                      if target and "://" not in target:
+                          add(src,posixpath.join(path.parent.as_posix(),target),"documentation_link")
+          unresolved=0
+          runtime_components=0
+          for rank,component in enumerate(components,1):
+              if rank==1: continue
+              files={repo_file(nodes[n]) for n in component}-{None}
+              matches=sorted((a,b,k) for a,b,k in refs if (a in files)!=(b in files))
+              runtime=[(a,b,k) for a,b,k in matches if k!="documentation_link"]
+              if runtime: runtime_components+=1
+              if not matches: unresolved+=1
+              print("GRAPH_AUDIT_BIDIRECTIONAL",json.dumps({"rank":rank,"paths":sorted(files),"runtime_candidates":len(runtime),"all_candidates":len(matches),"examples":matches[:8]}))
+          print("GRAPH_AUDIT_BIDIRECTIONAL_SUMMARY",json.dumps({"smaller_components":len(components)-1,"with_runtime_candidates":runtime_components,"with_any_candidates":len(components)-1-unresolved,"without_candidates":unresolved,"unique_source_refs":len(refs)}))
+          interesting = {
+              "ci/fixtures/builtin/hello.pl",
+              "ci/fixtures/builtin/hello.R",
+              "ci/fixtures/builtin/hello.jl",
+              "ci/fixtures/builtin/hello.ps1",
+              "ci/fixtures/languages/Hello.swift",
+              "ci/fixtures/languages/dotnet/Program.cs",
+              "ci/fixtures/languages/hello.php",
+              "ci/fixtures/languages/hello.rb",
+              "ci/fixtures/web/service-worker.js",
+              "ci/fixtures/web/playwright_smoke.mjs",
+              "ci/fixtures/web/pwa_smoke.mjs",
+          }
+          for node_id in sorted(file_roots, key=str):
+              n = node_info(node_id)
+              if n["path"] in interesting:
+                  group = nx.node_connected_component(graph, node_id)
+                  neighbors = [node_info(k) for k in sorted(graph.neighbors(node_id), key=str)]
+                  print("GRAPH_AUDIT_TARGET", json.dumps({"node": n, "component_size": len(group), "neighbors": neighbors}, ensure_ascii=False))
+          PY
