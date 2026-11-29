@@ -46,4 +46,28 @@ class Documents(unittest.TestCase):
         for raw,kind,engine in [(b"x"*8000001,"html","markitdown"),(b"test","exe","markitdown"),(b"test","html","cloud"),(b"not zip","docx","docling")]:
             with self.subTest(kind=kind,engine=engine),self.assertRaises(ValueError):
                 self.a.extract(raw,kind,engine)
+    def test_docx_preflight_rejects_structural_hazards(self):
+        import io
+        import zipfile
+        def archive(entries):
+            out=io.BytesIO()
+            with zipfile.ZipFile(out,"w",compression=zipfile.ZIP_DEFLATED) as z:
+                for name,value in entries:
+                    z.writestr(name,value)
+            return out.getvalue()
+        base=[("[Content_Types].xml",b"<Types/>"),("word/document.xml",b"<document/>")]
+        hazards=[
+            base+[("../outside.xml",b"<a/>")],
+            base+[("word/large.xml",b"x"*1000000)],
+            base+[("word/entity.xml",b'<!DOCTYPE x [<!ENTITY a "x">]><x>&a;</x>')],
+            base+[(f"word/{i}.xml",b"<a/>") for i in range(257)],
+        ]
+        for entries in hazards:
+            with self.subTest(entries=len(entries)),self.assertRaises(ValueError):
+                self.a.extract(archive(entries),"docx","docling")
+    def test_tika_digest_rejects_wrong_jar(self):
+        jar=self.path/"unreviewed.jar"
+        jar.write_bytes(b"not a reviewed jar")
+        with self.assertRaisesRegex(ValueError,"digest mismatch"):
+            self.a.extract(self.html,"html","tika",tika_jar=jar)
 if __name__=="__main__":unittest.main()
