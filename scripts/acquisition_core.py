@@ -228,6 +228,48 @@ def parse_document(body, content_type, url):
     raise ValueError("Unsupported media type")
 
 
+def _validate_simple_robots(lines):
+    """Reject policies outside a conservative stdlib-supported subset."""
+    agents=set()
+    rules=[]
+    active=False
+    for raw in lines:
+        line=raw.split("#",1)[0].strip()
+        if not line:
+            continue
+        key,sep,val=line.partition(":")
+        if not sep:
+            raise ValueError("Unsupported robots syntax")
+        key,val=key.strip().lower(),val.strip()
+        if key=="user-agent":
+            agent=val.lower()
+            if not agent or agent in agents or (agent!="*" and not re.fullmatch(r"[a-z0-9_-]+",agent)):
+                raise ValueError("Ambiguous robots agent")
+            agents.add(agent)
+            active=True
+        elif key in {"allow","disallow"}:
+            if not active:
+                raise ValueError("Robots rule without agent")
+            if val:
+                if not val.isascii() or not val.startswith("/") or any(c in val for c in "*$%?\\") or any(ord(c)<=32 or ord(c)==127 for c in val):
+                    raise ValueError("Unsupported robots rule")
+                rules.append((key,val))
+        elif key=="crawl-delay":
+            if not active or not re.fullmatch(r"[0-9]{1,3}",val):
+                raise ValueError("Unsupported crawl delay")
+        elif key=="request-rate":
+            if not active or not re.fullmatch(r"[1-9][0-9]{0,5}/[1-9][0-9]{0,5}",val):
+                raise ValueError("Unsupported request rate")
+        elif key not in {"sitemap","host"}:
+            raise ValueError("Unreviewed robots directive")
+    applicable=[a for a in agents if a=="*" or a in AGENT_TOKEN.lower()]
+    if len(applicable)>1:
+        raise ValueError("Multiple applicable robots groups")
+    if any(a=="allow" and b=="disallow" and (x.startswith(y) or y.startswith(x))
+           for a,x in rules for b,y in rules):
+        raise ValueError("Ambiguous overlapping robots rules")
+
+
 def crawl(seeds, allowed_hosts, fetch=fetch_https, *, max_pages=100, max_depth=2,
           max_bytes=2_000_000, max_total_bytes=64_000_000, max_queue=20_000,
           allowed_query_keys=(), sleep=time.sleep):
@@ -294,8 +336,10 @@ def crawl(seeds, allowed_hosts, fetch=fetch_https, *, max_pages=100, max_depth=2
                 return "ok", None
             if response.status != 200:
                 return "robots_unavailable", None
+            lines = response.body.decode("utf-8-sig", errors="strict").splitlines()
+            _validate_simple_robots(lines)
             rp = RobotFileParser(url)
-            rp.parse(response.body.decode("utf-8-sig", errors="strict").splitlines())
+            rp.parse(lines)
             delay = max(1.0, rp.crawl_delay(AGENT_TOKEN) or 0)
             rate = rp.request_rate(AGENT_TOKEN)
             if rate and rate.requests > 0:
