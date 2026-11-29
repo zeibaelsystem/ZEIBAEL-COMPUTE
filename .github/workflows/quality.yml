@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  unit:
-    name: Python runner regressions
+  python:
+    name: Python regression tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -32,11 +32,35 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check --no-input numpy==2.2.6
       - name: Run regression tests
         run: python3 -m unittest discover -s tests -v
+
+  node:
+    name: Node browser and routing regressions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout public sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Test public browser request guard
         run: |
           node --check ci/fixtures/web/public_browser.mjs
           node --test tests/test_public_browser_guard.mjs
           node --test tests/test_ai_routing_contract.mjs
+
+  manifests:
+    name: Compile and validate manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout public sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
       - name: Validate committed CI manifest schemas
         run: |
           python3 -m compileall -q scripts tests ci/fixtures
@@ -48,6 +72,26 @@ jobs:
               assert manifest is not None, path
               print(path, len(manifest["jobs"]))
           PY
+
+  unit:
+    # Preserve the previous required check name; no partial success.
+    name: Python runner regressions
+    needs: [python, node, manifests]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PYTHON_RESULT: ${{ needs.python.result }}
+      NODE_RESULT: ${{ needs.node.result }}
+      MANIFEST_RESULT: ${{ needs.manifests.result }}
+    steps:
+      - name: Require every independent regression group
+        shell: bash
+        run: |
+          printf 'Python=%s Node=%s manifests=%s\n' "$PYTHON_RESULT" "$NODE_RESULT" "$MANIFEST_RESULT"
+          test "$PYTHON_RESULT" = success
+          test "$NODE_RESULT" = success
+          test "$MANIFEST_RESULT" = success
 
   codeql:
     name: CodeQL ${{ matrix.language }}

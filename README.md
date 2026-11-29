@@ -6,6 +6,12 @@ Repository ini berfungsi sebagai **mesin eksekusi sementara** ketika suatu peker
 
 Repository utama dan data internal tetap berada di **ZEIBAEL-SYSTEM (private)**. Runner publik hanya menggunakan material yang memang aman diproses secara publik.
 
+## Rolling parallel execution
+
+Run independent software checks concurrently with the existing GitHub Actions runners. Public quality CI now has separate Python regression, Node browser/routing and manifest compilation jobs; the historical `Python runner regressions` check is an aggregate that requires all three to succeed. Existing modular CI retains max-parallel 20 and fail-fast false, subject to actual free runner availability; this is not a production worker pool.
+
+GPT remains the only orchestrator. Group related changes in an atomic Git tree/commit on an isolated branch where the exact base tree is known; verify changed paths, retain parent history and update the branch with an expected-head check. No force push to main. Retry failed jobs only for transient failures on an unchanged commit; source or dependency changes require affected tests on the new commit. Never rerun a stale successful result as evidence for a changed commit. Public runner data remains public-safe only. No paid fallback or background ChatGPT execution.
+
 ## Structured Web Intelligence — fallback FREE-ONLY untuk Keenable SELECT
 
 Keenable SELECT yang asli **tetap BLOCKED**: [landing page resmi](https://app.keenable.ai/select/start) menyatakan *Free Through October* (promosi sementara), sementara [dokumentasi MCP](https://docs.keenable.ai/select) menyatakan penggunaan ChatGPT OAuth dimeter terhadap organisasi. Tidak ada bukti berlangganan gratis permanen khusus SQL/SEM_* SELECT tanpa risiko biaya.
