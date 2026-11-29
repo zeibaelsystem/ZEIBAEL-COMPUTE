@@ -1,0 +1,42 @@
+name: Acquisition parallel specialist matrix
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acquisition_specialists.py'
+      - 'ci/fixtures/acquisition_specialists/**'
+      - '.github/workflows/acquisition-specialists.yml'
+permissions:
+  contents: read
+jobs:
+  family:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        family: [http, html, pdf, quality, etl, geo, media, ocr]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned family dependencies
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          python -m pip install --disable-pip-version-check --no-input -r "ci/fixtures/acquisition_specialists/$FAMILY.txt"
+          case "$FAMILY" in
+            http) sudo apt-get update -qq && sudo apt-get install -y -qq aria2 && npm --prefix ci/fixtures/acquisition_specialists install --no-save --ignore-scripts --no-audit --no-fund undici@6.21.3 ;;
+            media) sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libimage-exiftool-perl ;;
+            ocr) sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr-ind tesseract-ocr-eng ghostscript qpdf fonts-dejavu-core poppler-utils ;;
+          esac
+          python -m pip check
+      - name: Run independent family behavior tests without external network
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          sudo unshare --net -- bash -eu -c 'ip link set lo up; exec setpriv --reuid "$1" --regid "$2" --clear-groups env -i HOME="$3" PATH="/usr/bin:/bin:/usr/sbin" ZEIBAEL_FAMILY="$4" DLT_TELEMETRY=false ZEIBAEL_NODE="$6" "$5" -m unittest discover -s ci/fixtures/acquisition_specialists -v' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP" "$FAMILY" "$(command -v python)" "$(command -v node)"
