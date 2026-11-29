@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "jobs": [
+    {
+      "id": "capture_owned",
+      "runtime": "python",
+      "runner": "ubuntu-24.04",
+      "timeout_profile": "short",
+      "output_files": true,
+      "commands": [
+        [
+          "python",
+          "-m",
+          "pip",
+          "install",
+          "--disable-pip-version-check",
+          "--no-input",
+          "warcio==1.8.2"
+        ],
+        [
+          "python",
+          "-m",
+          "ci.fixtures.acquisition_capture_owned"
+        ]
+      ]
+    }
+  ]
+}
