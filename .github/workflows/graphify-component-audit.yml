@@ -1,0 +1,196 @@
+name: Audit Graphify components
+
+on:
+  push:
+    branches: [audit/graphify-connectivity-after-web]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    name: Measure degree-zero nodes and connected components
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GRAPHIFY_BACKEND: none
+      GRAPHIFY_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned public parser
+        run: python -m pip install --disable-pip-version-check --no-input 'graphifyy[r,sql] @ git+https://github.com/Graphify-Labs/graphify.git@5d962d2da8a9d8f50d632aaa8686d63dcf2450ff'
+      - name: Analyze every parsed node using the exact main snapshot
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/graphify-audit" 41126794a1cffc3b3b2580cd4eeaf5fa6141d849
+          cd "$RUNNER_TEMP/graphify-audit"
+          python - <<'PY'
+          from collections import Counter
+          import json
+          from pathlib import Path
+          import subprocess
+          from tempfile import TemporaryDirectory
+
+          import networkx as nx
+          from graphify.detect import CODE_EXTENSIONS
+          from graphify.extract import extract
+
+          root = Path.cwd()
+          paths = [Path(p) for p in subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0") if p]
+          supported = [p for p in paths if p.name == "README.md" or p.suffix.lower() in CODE_EXTENSIONS]
+          with TemporaryDirectory() as cache:
+              data = extract(supported, cache_root=Path(cache), parallel=False)
+          nodes = {n["id"]: n for n in data["nodes"]}
+          relation_counts = Counter()
+          missing = 0
+          graph = nx.Graph()
+          graph.add_nodes_from(nodes)
+          for edge in data["edges"]:
+              source, target = edge["source"], edge["target"]
+              if source not in nodes or target not in nodes:
+                  missing += 1
+                  continue
+              if source != target:
+                  graph.add_edge(source, target)
+                  relation_counts.update([edge.get("relation", "unknown")])
+
+          def repo_file(node):
+              path = node.get("source_file")
+              if not path:
+                  return None
+              try:
+                  return Path(path).resolve().relative_to(root).as_posix()
+              except ValueError:
+                  return None
+
+          def node_info(node_id):
+              n = nodes[node_id]
+              return {"id": node_id, "label": n.get("label"), "path": repo_file(n), "kind": n.get("node_kind", n.get("file_type")), "loc": n.get("source_location")}
+
+          components = sorted(nx.connected_components(graph), key=lambda g: (-len(g), min(str(n) for n in g)))
+          isolates = list(nx.isolates(graph))
+          file_roots = {
+              node_id for node_id, node in nodes.items()
+              if repo_file(node) and node.get("label") == Path(node["source_file"]).name
+          }
+          print("GRAPH_AUDIT_SUMMARY", json.dumps({
+              "sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "tracked": len(paths),
+              "eligible": len(supported),
+              "represented_files": len({repo_file(n) for n in nodes.values()} - {None}),
+              "nodes": len(nodes),
+              "edges_original": len(data["edges"]),
+              "weak_edges": graph.number_of_edges(),
+              "bad_endpoints": missing,
+              "components": len(components),
+              "component_sizes": dict(sorted(Counter(map(len, components)).items(), reverse=True)),
+              "isolates": len(isolates),
+              "file_root_isolates": sum(x in file_roots for x in isolates),
+              "relations": dict(relation_counts),
+              "format_exclusions": dict(Counter(p.suffix.lower() or "(extensionless)" for p in set(paths) - set(supported))),
+          }, ensure_ascii=False, sort_keys=True))
+          for node_id in sorted(isolates, key=str):
+              print("GRAPH_AUDIT_ISOLATE", json.dumps(node_info(node_id), ensure_ascii=False))
+          for i, component in enumerate(components):
+              if len(component) == 1:
+                  continue
+              supplied = [node_info(x) for x in component if repo_file(nodes[x])]
+              files = sorted({n["path"] for n in supplied})
+              representative = sorted(supplied, key=lambda x: (x["path"], x["label"]))[:3]
+              print("GRAPH_AUDIT_COMPONENT", json.dumps({
+                  "rank": i + 1, "nodes": len(component), "files": len(files),
+                  "paths": files, "examples": representative,
+              }, ensure_ascii=False))
+
+          # Candidate dependency evidence, not asserted graph edges.
+          # Exact repo-relative path references in JSON argv and YAML run text.
+          import re
+          import yaml
+          by_path = {repo_file(n) for n in nodes.values()} - {None}
+          target_paths = set(by_path)
+          references = {}
+          def add_ref(src, target, kind):
+              if src != target and target in target_paths:
+                  references.setdefault(target, set()).add((src, kind))
+          for path in paths:
+              source = path.as_posix()
+              if source.startswith("ci/jobs/") and path.suffix == ".json":
+                  try:
+                      manifest = json.loads(path.read_text())
+                  except (ValueError, OSError):
+                      continue
+                  if not isinstance(manifest, dict):
+                      continue
+                  for job in manifest.get("jobs", []):
+                      if not isinstance(job, dict):
+                          continue
+                      for argv in job.get("commands", []):
+                          if not isinstance(argv, list):
+                              continue
+                          for arg in argv:
+                              if isinstance(arg, str):
+                                  add_ref(source, arg.removeprefix("./"), "manifest_argv")
+                          # Test discovery directory is a selection, not a static call.
+                          if "unittest" in argv and "discover" in argv and "-s" in argv:
+                              i=argv.index("-s")
+                              if i+1 < len(argv) and isinstance(argv[i+1],str):
+                                  prefix=argv[i+1].removeprefix("./").rstrip("/")+"/"
+                                  for target in target_paths:
+                                      if target.startswith(prefix) and Path(target).name.startswith("test_") and target.endswith(".py"):
+                                          add_ref(source, target, "manifest_test_discovery")
+              elif source.startswith(".github/workflows/") and path.suffix in (".yml",".yaml"):
+                  try:
+                      workflow=yaml.safe_load(path.read_text())
+                  except (ValueError, OSError, yaml.YAMLError):
+                      continue
+                  if not isinstance(workflow,dict):
+                      continue
+                  for job in workflow.get("jobs", {}).values():
+                      if not isinstance(job, dict):
+                          continue
+                      for step in job.get("steps", []):
+                          if not isinstance(step,dict):
+                              continue
+                          command=step.get("run","")
+                          if not isinstance(command,str):
+                              continue
+                          for target in target_paths:
+                              if re.search(r"(?<![A-Za-z0-9_./-])(?:\\./)?"+re.escape(target)+r"(?![A-Za-z0-9_./-])",command):
+                                  add_ref(source,target,"workflow_run_text")
+          unresolved_components = 0
+          for rank,component in enumerate(components,1):
+              if rank==1:
+                  continue
+              files=sorted({repo_file(nodes[n]) for n in component}-{None})
+              matches=[{"target":target,"source":source,"relation":kind}
+                       for target in files for source,kind in sorted(references.get(target,set())) if source not in files]
+              if not matches:
+                  unresolved_components+=1
+              print("GRAPH_AUDIT_EXTERNAL_EVIDENCE",json.dumps({"rank":rank,"paths":files,"candidate_reference_count":len(matches),"references":matches[:12]},ensure_ascii=False))
+          print("GRAPH_AUDIT_EXTERNAL_SUMMARY",json.dumps({"smaller_components":len(components)-1,"with_literal_external_evidence":len(components)-1-unresolved_components,"without_literal_external_evidence":unresolved_components}))
+          interesting = {
+              "ci/fixtures/builtin/hello.pl",
+              "ci/fixtures/builtin/hello.R",
+              "ci/fixtures/builtin/hello.jl",
+              "ci/fixtures/builtin/hello.ps1",
+              "ci/fixtures/languages/Hello.swift",
+              "ci/fixtures/languages/dotnet/Program.cs",
+              "ci/fixtures/languages/hello.php",
+              "ci/fixtures/languages/hello.rb",
+              "ci/fixtures/web/service-worker.js",
+              "ci/fixtures/web/playwright_smoke.mjs",
+              "ci/fixtures/web/pwa_smoke.mjs",
+          }
+          for node_id in sorted(file_roots, key=str):
+              n = node_info(node_id)
+              if n["path"] in interesting:
+                  group = nx.node_connected_component(graph, node_id)
+                  neighbors = [node_info(k) for k in sorted(graph.neighbors(node_id), key=str)]
+                  print("GRAPH_AUDIT_TARGET", json.dumps({"node": n, "component_size": len(group), "neighbors": neighbors}, ensure_ascii=False))
+          PY
