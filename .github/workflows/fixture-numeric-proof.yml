@@ -1,0 +1,15 @@
+name: Numeric fixture RED proof
+on:
+  push:
+    branches: [fix/shared-scientific-fixture-checks]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_fixture_numeric.py -v
