@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import { listenLoopback, closeLoopback } from "./fixture_http.mjs";
 import fs from "node:fs";
 import { chromium } from "playwright";
 import workerContract from "./service-worker.js";
@@ -29,13 +30,10 @@ const server = http.createServer((req, res) => {
   }
   res.writeHead(404); res.end("Not Found");
 });
-await new Promise((resolve, reject) => {
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", resolve);
-});
+const origin = await listenLoopback(server);
 let browser;
 try {
-  const base = "http://127.0.0.1:" + server.address().port;
+  const base = origin;
   browser = await chromium.launch({headless: true});
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -59,5 +57,5 @@ try {
   console.log("PLAYWRIGHT_BROWSER_AND_PWA_OFFLINE_OK");
 } finally {
   if (browser) await browser.close();
-  await new Promise((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+  await closeLoopback(server);
 }

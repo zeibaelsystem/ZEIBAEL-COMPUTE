@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import { listenLoopback, closeLoopback } from "./fixture_http.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, firefox, webkit } from "playwright";
@@ -42,13 +43,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(404); res.end("Not found");
   }
 });
-await new Promise((resolve, reject) => {
-  server.once("error", reject);
-  server.listen(0, "127.0.0.1", resolve);
-});
+const origin = await listenLoopback(server);
 let browser;
 try {
-  const url = "http://127.0.0.1:" + server.address().port + "/";
+  const url = origin + "/";
   browser = await supported[browserName].launch({ headless: true });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -73,6 +71,5 @@ try {
   await context.close();
 } finally {
   if (browser) await browser.close();
-  await new Promise((resolve, reject) =>
-    server.close(error => error ? reject(error) : resolve()));
+  await closeLoopback(server);
 }
