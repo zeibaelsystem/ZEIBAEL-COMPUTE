@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "jobs": [
+    {
+      "id": "timesfm_25_cpu_smoke",
+      "runtime": "python",
+      "runner": "ubuntu-24.04",
+      "timeout_profile": "long",
+      "output_files": true,
+      "commands": [
+        ["python", "-m", "unittest", "tests/test_timesfm_idx_smoke.py", "-v"],
+        ["python", "-m", "pip", "install", "timesfm[torch]==3.0.2"],
+        ["python", "scripts/timesfm_idx_smoke.py"]
+      ]
+    }
+  ]
+}
