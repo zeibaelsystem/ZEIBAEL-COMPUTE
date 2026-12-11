@@ -17,7 +17,7 @@ class TimesFMIDXSmokeTests(unittest.TestCase):
         point = np.zeros((1, HORIZON))
         quantiles = np.zeros((1, HORIZON, 10))
         for index in range(1, 10):
-            quantiles[:, :, index] = index / 100
+            quantiles[:, :, index] = (index - 5) / 100
         quantiles[:, :, 5] = point
         result = validate_forecast(point, quantiles)
         self.assertTrue(result["finite"])
@@ -47,5 +47,5 @@ class TimesFMIDXSmokeTests(unittest.TestCase):
             validate_forecast(point, quantiles)
 
 
-if ( __name__ == "__main__" ):
+if __name__ == "__main__":
     unittest.main()
