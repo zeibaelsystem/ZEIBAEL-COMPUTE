@@ -47,6 +47,14 @@ def make_public_fixture() -> np.ndarray:
     return (cycle + drift).astype(np.float32)
 
 
+def write_result(result: dict[str, Any], output_dir: str | os.PathLike[str]) -> Path:
+    """Write into the runner's reviewed ZEIBAEL_OUTPUT_DIR/files contract."""
+    target = Path(output_dir) / "files" / "timesfm_smoke.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
 def run_smoke() -> dict[str, Any]:
     import timesfm
 
@@ -80,11 +88,9 @@ def run_smoke() -> dict[str, Any]:
         **validation,
         "median_forecast_log_returns": np.asarray(point)[0].astype(float).tolist(),
     }
-    output_dir = os.environ.get("ZEIBAEL_CI_OUTPUT")
+    output_dir = os.environ.get("ZEIBAEL_OUTPUT_DIR")
     if output_dir:
-        target = Path(output_dir) / "files" / "timesfm_smoke.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        write_result(result, output_dir)
     print("ZEIBAEL_TIMESFM_SMOKE=" + json.dumps(result, separators=(",", ":")))
     return result
 

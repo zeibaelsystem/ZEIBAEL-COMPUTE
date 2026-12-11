@@ -1,8 +1,11 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
-from scripts.timesfm_idx_smoke import HORIZON, make_public_fixture, validate_forecast
+from scripts.timesfm_idx_smoke import HORIZON, make_public_fixture, validate_forecast, write_result
 
 
 class TimesFMIDXSmokeTests(unittest.TestCase):
@@ -23,6 +26,14 @@ class TimesFMIDXSmokeTests(unittest.TestCase):
         self.assertTrue(result["finite"])
         self.assertTrue(result["quantiles_ordered"])
         self.assertTrue(result["median_matches_point"])
+
+    def test_writes_result_under_zeibael_output_contract(self):
+        payload = {"status": "success", "purpose": "inference_smoke_only"}
+        with tempfile.TemporaryDirectory() as directory:
+            target = write_result(payload, directory)
+            self.assertEqual(target, Path(directory) / "files" / "timesfm_smoke.json")
+            self.assertTrue(target.is_file())
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), payload)
 
     def test_rejects_wrong_point_shape(self):
         with self.assertRaisesRegex(ValueError, "point forecast shape"):
