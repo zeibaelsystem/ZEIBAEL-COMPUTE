@@ -8,6 +8,7 @@
       "timeout_profile": "long",
       "output_files": true,
       "commands": [
+        ["python", "-m", "pip", "install", "numpy==2.2.6"],
         ["python", "-m", "unittest", "tests/test_timesfm_idx_smoke.py", "-v"],
         ["python", "-m", "pip", "install", "timesfm[torch]==3.0.2"],
         ["python", "scripts/timesfm_idx_smoke.py"]
